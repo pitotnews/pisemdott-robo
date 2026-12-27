@@ -1,5 +1,9 @@
 name: Publicar
 on:
+  schedule:
+    # O GitHub atrasa: chama várias vezes desde cedo. A primeira que rodar espera a hora certa; as outras são reserva.
+    # Horas em UTC (Brasília + 3 h).
+    - cron: "23,53 8-15,19-22 * * *"
   workflow_dispatch:
     inputs:
       publicar:
