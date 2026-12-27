@@ -1,0 +1,58 @@
+name: Publicar
+on:
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar de verdade? (desmarcado = só simula)"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:            # nunca dois ao mesmo tempo, para não repetir post
+  group: publicar
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - name: Buscar os posts
+        uses: actions/checkout@v7
+        with:
+          repository: pitotnews/pisemdott-publicador
+          ref: main
+          path: posts
+          ssh-key: ${{ secrets.CHAVE_POSTS }}
+      - name: Esperar a hora e publicar
+        working-directory: posts
+        env:
+          IG_TOKEN_MEMES: ${{ secrets.IG_TOKEN_MEMES }}
+          MODO: ${{ (github.event_name == 'schedule' || inputs.publicar) && '--publicar --esperar 165' || '' }}
+        run: |      # este registro é público: os detalhes ficam só no repositório privado
+          if python3 automacao/publicador.py $MODO > "$RUNNER_TEMP/saida.txt" 2>&1; then echo "Tudo certo."; else
+            cp "$RUNNER_TEMP/saida.txt" dados/ultimo-erro.txt; echo "Houve um problema. Detalhes no repositório privado."; exit 1; fi
+      - name: Guardar o registro
+        if: always()
+        working-directory: posts
+        run: |
+          git add dados
+          git diff --cached --quiet && exit 0
+          git config user.name "robo-dos-memes"
+          git config user.email "robo-dos-memes@users.noreply.github.com"
+          git commit -q -m "Registro de publicação"
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main
+      - name: Buscar este repositório
+        uses: actions/checkout@v7
+        with:
+          path: robo
+      - name: Sinal de vida
+        working-directory: robo
+        run: |      # o GitHub desliga horários de repositório público parado há 60 dias
+          [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -lt 1728000 ] && exit 0
+          date -u +%F > vivo.txt
+          git add vivo.txt
+          git config user.name "robo-dos-memes"
+          git config user.email "robo-dos-memes@users.noreply.github.com"
+          git commit -q -m "Sinal de vida"
+          git push -q
